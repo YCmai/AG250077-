@@ -1,0 +1,128 @@
+{
+  "Version": 1,
+  "WorkspaceRootPath": "E:\\NDCProject\\AG250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFClient\\",
+  "Documents": [
+    {
+      "AbsoluteMoniker": "D:0:0:{77291C81-EDB5-4532-9B8F-F3E3E04480C7}|Client\\Client.csproj|e:\\ndcproject\\ag250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFclient\\client\\plccommandservice.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{77291C81-EDB5-4532-9B8F-F3E3E04480C7}|Client\\Client.csproj|solutionrelative:client\\plccommandservice.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{77291C81-EDB5-4532-9B8F-F3E3E04480C7}|Client\\Client.csproj|E:\\NDCProject\\AG250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFClient\\client\\plcprotocol.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{77291C81-EDB5-4532-9B8F-F3E3E04480C7}|Client\\Client.csproj|solutionrelative:client\\plcprotocol.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{77291C81-EDB5-4532-9B8F-F3E3E04480C7}|Client\\Client.csproj|E:\\NDCProject\\AG250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFClient\\client\\form1.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{77291C81-EDB5-4532-9B8F-F3E3E04480C7}|Client\\Client.csproj|solutionrelative:client\\form1.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{77291C81-EDB5-4532-9B8F-F3E3E04480C7}|Client\\Client.csproj|E:\\NDCProject\\AG250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFClient\\client\\form1.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form",
+      "RelativeMoniker": "D:0:0:{77291C81-EDB5-4532-9B8F-F3E3E04480C7}|Client\\Client.csproj|solutionrelative:client\\form1.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form"
+    }
+  ],
+  "DocumentGroupContainers": [
+    {
+      "Orientation": 0,
+      "VerticalTabListWidth": 256,
+      "DocumentGroups": [
+        {
+          "DockedWidth": 200,
+          "SelectedChildIndex": 12,
+          "Children": [
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{1c4feeaa-4718-4aa9-859d-94ce25d182ba}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:129:0:{1fc202d4-d401-403c-9834-5b218574bb67}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:130:0:{1fc202d4-d401-403c-9834-5b218574bb67}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{b1e99781-ab81-11d0-b683-00aa00a3ee26}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:129:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:130:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:131:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:132:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:133:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:131:0:{1fc202d4-d401-403c-9834-5b218574bb67}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:132:0:{1fc202d4-d401-403c-9834-5b218574bb67}"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 1,
+              "Title": "PlcProtocol.cs",
+              "DocumentMoniker": "E:\\NDCProject\\AG250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFClient\\Client\\PlcProtocol.cs",
+              "RelativeDocumentMoniker": "Client\\PlcProtocol.cs",
+              "ToolTip": "E:\\NDCProject\\AG250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFClient\\Client\\PlcProtocol.cs",
+              "RelativeToolTip": "Client\\PlcProtocol.cs",
+              "ViewState": "AQIAABEAAAAAAAAAAADwvxUAAAAaAAAA",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2025-10-28T03:51:27.487Z"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "PlcCommandService.cs",
+              "DocumentMoniker": "E:\\NDCProject\\AG250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFClient\\Client\\PlcCommandService.cs",
+              "RelativeDocumentMoniker": "Client\\PlcCommandService.cs",
+              "ToolTip": "E:\\NDCProject\\AG250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFClient\\Client\\PlcCommandService.cs",
+              "RelativeToolTip": "Client\\PlcCommandService.cs",
+              "ViewState": "AQIAABMBAAAAAAAAAAAkwAoAAAARAAAA",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2025-10-27T02:10:48.194Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 2,
+              "Title": "Form1.cs",
+              "DocumentMoniker": "E:\\NDCProject\\AG250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFClient\\Client\\Form1.cs",
+              "RelativeDocumentMoniker": "Client\\Form1.cs",
+              "ToolTip": "E:\\NDCProject\\AG250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFClient\\Client\\Form1.cs",
+              "RelativeToolTip": "Client\\Form1.cs",
+              "ViewState": "AQIAAP4BAAAAAAAAAAAewAwCAAAtAAAA",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2025-10-27T00:12:41.712Z"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 3,
+              "Title": "Form1.cs [\u8BBE\u8BA1]",
+              "DocumentMoniker": "E:\\NDCProject\\AG250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFClient\\Client\\Form1.cs",
+              "RelativeDocumentMoniker": "Client\\Form1.cs",
+              "ToolTip": "E:\\NDCProject\\AG250077\u795E\u8FBE\u7535\u8111\\\u5BA2\u6237\u7AEFClient\\Client\\Form1.cs [\u8BBE\u8BA1]",
+              "RelativeToolTip": "Client\\Form1.cs [\u8BBE\u8BA1]",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2025-10-27T00:12:41.821Z"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
