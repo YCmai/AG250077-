@@ -1,4 +1,4 @@
-﻿using AciModule.Domain.Entitys;
+using AciModule.Domain.Entitys;
 using AciModule.Domain.Shared;
 using AciModule.Domain.Worker;
 using Spark.Domain.Entitys;
@@ -126,53 +126,62 @@ namespace Spark.Domain.Worker
                 // 获取该任务组的所有任务
                 var groupTasks = await _userTasks.GetListAsync(x => x.taskGroupNo == cancelTask.taskGroupNo);
 
-                // 取消该任务组中所有未完成的任务
+                await _loggerManager.LogAndLogCritical(
+                    $"[主动取消-分组任务处理] 收到任务组 {cancelTask.taskGroupNo} 取消请求（触发任务: {cancelTask.requestCode}, ID={cancelTask.ID}, IsCancelled={cancelTask.IsCancelled}），组内共有 {groupTasks.Count} 个任务");
+
+                // 取消该任务组中所有未完成的任务，并确保全组所有涉及的储位（包含前置已完成任务的接驳位/储位）全部解锁
                 foreach (var groupTask in groupTasks)
                 {
-                    if (groupTask.taskStatus >= TaskStatuEnum.TaskFinish)
+                    if (groupTask.taskStatus < TaskStatuEnum.TaskFinish)
                     {
-                        // 已完成或已取消的任务，跳过
-                        continue;
-                    }
-
-                    // 处理 NDC 任务
-                    var ndcTask = await _ndcTaskRepos.FindAsync(x => x.SchedulTaskNo == $"{groupTask.requestCode}_{groupTask.ID}");
-                    if (ndcTask!=null)
-                    {
-                        if (ndcTask.TaskStatus == TaskStatuEnum.None || ndcTask.TaskStatus == TaskStatuEnum.CarWash)
+                        // 处理 NDC 任务
+                        var ndcTask = await _ndcTaskRepos.FindAsync(x => x.SchedulTaskNo == $"{groupTask.requestCode}_{groupTask.ID}");
+                        if (ndcTask != null)
                         {
-                            ndcTask.SetStatus(TaskStatuEnum.Canceled);
-                            await _ndcTaskRepos.UpdateAsync(ndcTask);
-                        }
-                        else
-                        {
-                            if (!ndcTask.CancelTask)
+                            if (ndcTask.TaskStatus == TaskStatuEnum.None || ndcTask.TaskStatus == TaskStatuEnum.CarWash)
                             {
-                                ndcTask.CancelTask = true;
+                                ndcTask.SetStatus(TaskStatuEnum.Canceled);
                                 await _ndcTaskRepos.UpdateAsync(ndcTask);
+                                await _loggerManager.LogAndLogCritical(
+                                    $"[主动取消-分组NDC任务直接取消] 任务组 {cancelTask.taskGroupNo} 中的 NDC 任务 {ndcTask.SchedulTaskNo}(NdcTaskId={ndcTask.NdcTaskId}) 状态置为 Canceled");
+                            }
+                            else
+                            {
+                                if (!ndcTask.CancelTask)
+                                {
+                                    ndcTask.CancelTask = true;
+                                    await _ndcTaskRepos.UpdateAsync(ndcTask);
+                                    await _loggerManager.LogAndLogCritical(
+                                        $"[主动取消-分组NDC任务标记取消] 任务组 {cancelTask.taskGroupNo} 中的 NDC 任务 {ndcTask.SchedulTaskNo}(NdcTaskId={ndcTask.NdcTaskId}, 状态={ndcTask.TaskStatus}) 标记 CancelTask=true 待发送取消");
+                                }
                             }
                         }
+
+                        // 更新用户任务状态
+                        var prevStatus = groupTask.taskStatus;
+                        groupTask.taskStatus = TaskStatuEnum.Canceled;
+                        groupTask.IsCancelled = true;
+                        groupTask.endTime = DateTime.Now;
+                        groupTask.executedTime = DateTime.Now;
+                        await _userTasks.UpdateAsync(groupTask);
+
+                        await _loggerManager.LogAndLogCritical(
+                            $"[主动取消-分组用户任务取消] 任务组 {cancelTask.taskGroupNo} 中的任务 {groupTask.requestCode}(ID={groupTask.ID}, 原状态={prevStatus}) 已置为 Canceled，IsCancelled 置为 true");
                     }
 
-                    // 更新用户任务状态
-                    groupTask.taskStatus = TaskStatuEnum.Canceled;
-                    groupTask.IsCancelled = true;
-                    await _userTasks.UpdateAsync(groupTask);
-
-                    // 解锁储位
-                    await UnlockTaskLocations(groupTask);
-
+                    // 无论该子任务是未完成还是已完成，取消时统一对其起点和终点执行解锁（特别是同组前置任务留下的中转接驳位成对解锁）
                     await _loggerManager.LogAndLogCritical(
-                        $"[分组任务取消] 任务组 {cancelTask.taskGroupNo} 中的任务 {groupTask.requestCode} 已取消并解锁");
+                        $"[主动取消-全组储位解锁巡检] 正在为任务组 {cancelTask.taskGroupNo} 中的子任务 {groupTask.requestCode}(ID={groupTask.ID}, 优先级={groupTask.priority}, 状态={groupTask.taskStatus}) 释放起点[{groupTask.sourcePosition}]与终点[{groupTask.targetPosition}]");
+                    await UnlockTaskLocations(groupTask);
                 }
                 
                 // 进行任务组取消上报
                 await CreateWmsInteraction(cancelTask, 3, 3);
                 await _loggerManager.LogAndLogCritical(
-                    $"[任务组状态上报] 任务组 {cancelTask.taskGroupNo} 任务取消");
+                    $"[任务组状态上报] 任务组 {cancelTask.taskGroupNo} 任务取消上报完成");
 
                 await _loggerManager.LogAndLogCritical(
-                    $"[分组任务取消] 任务组 {cancelTask.taskGroupNo} 的所有未完成任务已取消");
+                    $"[分组任务取消] 任务组 {cancelTask.taskGroupNo} 的所有未完成任务已处理取消完毕，全组所有关联储位已检查解锁");
             }
             catch (Exception ex)
             {
@@ -187,6 +196,9 @@ namespace Spark.Domain.Worker
         {
             try
             {
+                await _loggerManager.LogAndLogCritical(
+                    $"[主动取消-单一任务处理] 收到单一任务取消请求: {cancelTask.requestCode}(ID={cancelTask.ID}, 原状态={cancelTask.taskStatus}, IsCancelled={cancelTask.IsCancelled})");
+
                 var ndcTask = await _ndcTaskRepos.FindAsync(x => x.SchedulTaskNo == $"{cancelTask.requestCode}_{cancelTask.ID}");
 
                 if (ndcTask != null)
@@ -196,6 +208,8 @@ namespace Spark.Domain.Worker
                     {
                         ndcTask.SetStatus(TaskStatuEnum.Canceled);
                         await _ndcTaskRepos.UpdateAsync(ndcTask);
+                        await _loggerManager.LogAndLogCritical(
+                            $"[主动取消-单一NDC任务直接取消] NDC 任务 {ndcTask.SchedulTaskNo}(NdcTaskId={ndcTask.NdcTaskId}) 状态置为 Canceled");
                     }
                     else
                     {
@@ -203,24 +217,29 @@ namespace Spark.Domain.Worker
                         {
                             ndcTask.CancelTask = true;
                             await _ndcTaskRepos.UpdateAsync(ndcTask);
+                            await _loggerManager.LogAndLogCritical(
+                                $"[主动取消-单一NDC任务标记取消] NDC 任务 {ndcTask.SchedulTaskNo}(NdcTaskId={ndcTask.NdcTaskId}, 状态={ndcTask.TaskStatus}) 标记 CancelTask=true 待发送取消");
                         }
                     }
                 }
                 else
                 {
                     cancelTask.taskStatus = TaskStatuEnum.Canceled;
+                    cancelTask.IsCancelled = true;
+                    cancelTask.endTime = DateTime.Now;
+                    cancelTask.executedTime = DateTime.Now;
                     await _userTasks.UpdateAsync(cancelTask);
                     // 解锁储位
                     await UnlockTaskLocations(cancelTask);
                 }
 
                 await _loggerManager.LogAndLogCritical(
-                    $"[单一任务取消] 任务 {cancelTask.requestCode} 已取消并解锁");
+                    $"[单一任务取消] 任务 {cancelTask.requestCode}(ID={cancelTask.ID}) 已取消并解锁储位");
                     
                 // 进行单一下拉上报
                 await CreateWmsInteraction(cancelTask, 3, 3);
                 await _loggerManager.LogAndLogCritical(
-                    $"[任务状态上报] 任务 {cancelTask.requestCode} 任务取消");
+                    $"[任务状态上报] 任务 {cancelTask.requestCode} 任务取消上报完成");
             }
             catch (Exception ex)
             {
@@ -234,8 +253,16 @@ namespace Spark.Domain.Worker
         /// <returns></returns>
         private async Task UpdateWmsTasks()
         {
-            // 获取未完成的任务
-            var taskStatusesToExclude = new List<TaskStatuEnum> { TaskStatuEnum.Canceled, TaskStatuEnum.TaskFinish };
+            // 获取未完成的任务：排除已完成、已取消及所有异常终止状态
+            var taskStatusesToExclude = new List<TaskStatuEnum> 
+            { 
+                TaskStatuEnum.Canceled, 
+                TaskStatuEnum.TaskFinish,
+                TaskStatuEnum.CanceledWashFinish,
+                TaskStatuEnum.InvalidUp,
+                TaskStatuEnum.InvalidDown,
+                TaskStatuEnum.RedirectRequest
+            };
             var tasksToUpdate = await _userTasks.GetListAsync(i => !taskStatusesToExclude.Contains(i.taskStatus));
             
             // 按照 ID 去重，防止数据处理冲突
@@ -258,6 +285,15 @@ namespace Spark.Domain.Worker
                 userTask.taskStatus = ndcTask.TaskStatus;
                 userTask.robotCode = ndcTask.AgvId.ToString();
 
+                // 首次开始执行时记录开始时间
+                if (userTask.startTime == null && ndcTask.TaskStatus >= TaskStatuEnum.TaskStart)
+                {
+                    userTask.startTime = DateTime.Now;
+                }
+
+                // 记录最近更新/执行时间
+                userTask.executedTime = DateTime.Now;
+
                 // 处理任务状态上报-全部任务都要上传
                 //if (userTask.taskType == TaskTypeEnum.In || userTask.taskType == TaskTypeEnum.Out)
                 //{
@@ -267,13 +303,19 @@ namespace Spark.Domain.Worker
                 // 处理储位状态，如果是完成的任务，这里如果是出库任务，会发送目标段给滚筒的。
                 if (ndcTask.TaskStatus == TaskStatuEnum.TaskFinish)
                 {
+                    userTask.endTime = DateTime.Now;
                     await HandleTaskFinish(userTask);
                 }
-                else if (ndcTask.TaskStatus == TaskStatuEnum.Canceled || ndcTask.TaskStatus == TaskStatuEnum.RedirectRequest)
+                else if (ndcTask.TaskStatus == TaskStatuEnum.Canceled || 
+                         ndcTask.TaskStatus == TaskStatuEnum.RedirectRequest ||
+                         ndcTask.TaskStatus == TaskStatuEnum.CanceledWashFinish ||
+                         ndcTask.TaskStatus == TaskStatuEnum.InvalidUp ||
+                         ndcTask.TaskStatus == TaskStatuEnum.InvalidDown)
                 {
+                    userTask.endTime = DateTime.Now;
                     await CreateWmsInteraction(userTask, 3, 3);
                     await _loggerManager.LogAndLogCritical(
-                        $"[任务状态上报] 任务 {userTask.requestCode} 任务取消");
+                        $"[任务状态同步-NDC取消/异常终止] 任务 {userTask.requestCode}(ID={userTask.ID}, 任务组={userTask.taskGroupNo ?? "无"}, 原IsCancelled={userTask.IsCancelled}) 状态由 {oldStatus} 同步为底层NDC状态 {ndcTask.TaskStatus}(NdcTaskId={ndcTask.NdcTaskId})，执行储位解锁与取消流程");
                     await HandleTaskCancel(userTask);
                 }
 
@@ -281,7 +323,7 @@ namespace Spark.Domain.Worker
                 await _userTasks.UpdateAsync(userTask);
 
                 await _loggerManager.LogAndLogCritical(
-                    $"更新任务 {userTask.requestCode} 状态为 {userTask.taskStatus}，" +
+                    $"[任务状态更新完成] 任务 {userTask.requestCode}(ID={userTask.ID}) 状态由 {oldStatus} 变更为 {userTask.taskStatus} (IsCancelled={userTask.IsCancelled})，" +
                     $"任务类型：{userTask.taskType}，" +
                     $"起点：{userTask.sourcePosition}，" +
                     $"终点：{userTask.targetPosition}");
@@ -299,27 +341,56 @@ namespace Spark.Domain.Worker
                 // 如果状态没有变化，跳过
                 if (oldStatus == newStatus) return;
 
-                //if (userTask.taskType== TaskTypeEnum.ParentPallet && string.IsNullOrEmpty(userTask.taskGroupNo))
-                //{
-                //    return;
-                //}
+                // 仅对正常主流程状态进行跨越补报，避免 1 -> 30/33 这类取消跳转被误判为已完成取/卸货
+                var isNormalForwardStatus = newStatus >= TaskStatuEnum.TaskStart && newStatus <= TaskStatuEnum.TaskFinish;
 
-                // 判断是否是分组任务
-                //if (string.IsNullOrEmpty(userTask.taskGroupNo)) return;
-
-
-                //string statusDesc = "";
-
-                // 取货完成状态：旧状态还没到 PickDown，新状态已经 >= PickDown，说明跨越了取货完成
-                if (oldStatus < TaskStatuEnum.PickDown && newStatus >= TaskStatuEnum.PickDown)
+                // 取货完成状态：旧状态还没到 PickDown，新状态在正常流程内且已经 >= PickDown，说明跨越了取货完成
+                if (isNormalForwardStatus && oldStatus < TaskStatuEnum.PickDown && newStatus >= TaskStatuEnum.PickDown)
                 {
                     await CreateWmsInteraction(userTask, 3, 1);
                     await _loggerManager.LogAndLogCritical(
                         $"[任务状态上报] 任务 {userTask.requestCode} 取货完成");
+
+                    // 1. 如果起点是接驳位（以 09H 开头，支持单条移库/出入库任务与分组任务），取货完成立即清空接驳位成对 _1 与 _2 的物料标记，并同步成对解锁
+                    if (IsHandoverPosition(userTask.sourcePosition))
+                    {
+                        await UpdateHandoverLocationPairMaterial(userTask.sourcePosition, null, $"取货完成-任务{userTask.requestCode}");
+                        await UnlockHandoverPairAsync(userTask.sourcePosition);
+                    }
+
+                    // 2. 如果是分组任务的后续段（如第二段，中转位 -> 目标位）取货完成，说明货物已离开中转位，清空中转位物料标记并解锁储位
+                    if (!string.IsNullOrEmpty(userTask.taskGroupNo) && userTask.priority > 1)
+                    {
+                        // 清空并解锁当前第二段任务的起点中转储位（双字段容错查找）
+                        var sourceLoc = await FindLocationAsync(userTask.sourcePosition);
+                        if (sourceLoc != null)
+                        {
+                            sourceLoc.MaterialCode = null;
+                            sourceLoc.Lock = false;
+                            await _locations.UpdateAsync(sourceLoc);
+                            await _loggerManager.LogAndLogCritical(
+                                $"[中转位物料释放与解锁] 任务组 {userTask.taskGroupNo} 的后续任务 {userTask.requestCode} 从第二段中转起点 {userTask.sourcePosition} 取货完成，已清空物料标记并解锁储位");
+                        }
+
+                        // 同时同步清空并解锁同组第一段任务的终点中转储位（双字段容错查找）
+                        var prevTask = await _userTasks.FirstOrDefaultAsync(x => x.taskGroupNo == userTask.taskGroupNo && x.priority == 1);
+                        if (prevTask != null && !string.IsNullOrEmpty(prevTask.targetPosition) && prevTask.targetPosition != userTask.sourcePosition)
+                        {
+                            var prevTargetLoc = await FindLocationAsync(prevTask.targetPosition);
+                            if (prevTargetLoc != null)
+                            {
+                                prevTargetLoc.MaterialCode = null;
+                                prevTargetLoc.Lock = false;
+                                await _locations.UpdateAsync(prevTargetLoc);
+                                await _loggerManager.LogAndLogCritical(
+                                    $"[中转位物料释放与解锁-联动] 任务组 {userTask.taskGroupNo} 同步清空并解锁第一段中转终点 {prevTask.targetPosition} 物料与锁定状态");
+                            }
+                        }
+                    }
                 }
 
-                // 卸货完成状态：旧状态还没到 UnloadDown，新状态已经 >= UnloadDown，说明跨越了卸货完成
-                if (oldStatus < TaskStatuEnum.UnloadDown && newStatus >= TaskStatuEnum.UnloadDown)
+                // 卸货完成状态：旧状态还没到 UnloadDown，新状态在正常流程内且已经 >= UnloadDown，说明跨越了卸货完成
+                if (isNormalForwardStatus && oldStatus < TaskStatuEnum.UnloadDown && newStatus >= TaskStatuEnum.UnloadDown)
                 {
                     await CreateWmsInteraction(userTask, 3, 2);
                     await _loggerManager.LogAndLogCritical(
@@ -465,8 +536,8 @@ namespace Spark.Domain.Worker
                 await HandleSingleTaskFinish(userTask);
             //}
 
-            // 处理出库任务的第二条完成：发送 PLC 目的段指令
-            if ((userTask.taskType == TaskTypeEnum.Out) && !string.IsNullOrEmpty(userTask.taskGroupNo))
+            // 处理出库任务完成（分组第二条或单条出库任务）：发送 PLC 目的段指令
+            if (userTask.taskType == TaskTypeEnum.Out)
             {
                 await HandleDciOutboundPlcCommand(userTask);
             }
@@ -483,64 +554,167 @@ namespace Spark.Domain.Worker
         }
 
         /// <summary>
-        /// 处理单一任务完成：立即解锁源储位和目标储位
+        /// 处理单一任务完成：立即解锁源储位和目标储位，并更新物料状态
         /// </summary>
         private async Task HandleSingleTaskFinish(RCS_UserTasks userTask)
         {
-            var sourceLocation = await _locations.FirstOrDefaultAsync(l => l.NodeRemark == userTask.sourcePosition);
-            var targetLocation = await _locations.FirstOrDefaultAsync(l => l.NodeRemark == userTask.targetPosition);
+            var sourceLocation = await FindLocationAsync(userTask.sourcePosition);
+            var targetLocation = await FindLocationAsync(userTask.targetPosition);
 
+            // 1. 处理源储位（解锁与物料清空）
             if (sourceLocation != null)
             {
-                sourceLocation.Lock = false;
-                if (userTask.taskType== TaskTypeEnum.ParentPallet && string.IsNullOrEmpty(userTask.taskGroupNo))
+                // 如果源储位是接驳位（09H 开头，支持单条移库/出入库任务及分组任务），结单时做兜底清空成对接驳位物料并成对解锁
+                if (IsHandoverPosition(userTask.sourcePosition))
                 {
-                    sourceLocation.MaterialCode = null;
+                    await UpdateHandoverLocationPairMaterial(userTask.sourcePosition, null, $"结单清空兜底-任务{userTask.requestCode}");
+                    await UnlockHandoverPairAsync(userTask.sourcePosition);
                 }
+                else
+                {
+                    sourceLocation.Lock = false;
 
-                await _locations.UpdateAsync(sourceLocation);
+                    if (userTask.taskType == TaskTypeEnum.ParentPallet && string.IsNullOrEmpty(userTask.taskGroupNo))
+                    {
+                        sourceLocation.MaterialCode = null;
+                    }
+                    else if (!string.IsNullOrEmpty(userTask.taskGroupNo) && userTask.priority > 1)
+                    {
+                        // 第二段任务完成时，双重保障确保源中转位物料标记已清空
+                        sourceLocation.MaterialCode = null;
+
+                        // 同时同步清空同组第一段任务的终点中转储位
+                        var prevTask = await _userTasks.FirstOrDefaultAsync(x => x.taskGroupNo == userTask.taskGroupNo && x.priority == 1);
+                        if (prevTask != null && !string.IsNullOrEmpty(prevTask.targetPosition) && prevTask.targetPosition != userTask.sourcePosition)
+                        {
+                            var prevTargetLoc = await FindLocationAsync(prevTask.targetPosition);
+                            if (prevTargetLoc != null && !string.IsNullOrEmpty(prevTargetLoc.MaterialCode))
+                            {
+                                prevTargetLoc.MaterialCode = null;
+                                await _locations.UpdateAsync(prevTargetLoc);
+                                await _loggerManager.LogAndLogCritical(
+                                    $"[中转位物料释放-结单兜底] 任务组 {userTask.taskGroupNo} 第二段任务 {userTask.requestCode} 结单，同步清空第一段中转终点 {prevTask.targetPosition} 物料标记");
+                            }
+                        }
+                    }
+                    else if (userTask.taskType == TaskTypeEnum.Transfer || userTask.taskType == TaskTypeEnum.Out)
+                    {
+                        // 移库任务或普通出库任务：源储位清空物料标记
+                        sourceLocation.MaterialCode = null;
+                    }
+
+                    await _locations.UpdateAsync(sourceLocation);
+                }
+            }
+            else
+            {
+                // 若源储位是接驳位但 FindLocationAsync 没找到单一对象，依然尝试成对解锁
+                if (IsHandoverPosition(userTask.sourcePosition))
+                {
+                    await UnlockHandoverPairAsync(userTask.sourcePosition);
+                }
             }
 
+            // 2. 处理目标储位（解锁与物料写入）
             if (targetLocation != null)
             {
-                if (userTask.taskType == TaskTypeEnum.ParentPallet && string.IsNullOrEmpty(userTask.taskGroupNo))
+                // 如果终点是接驳位（以 09H 开头）
+                if (IsHandoverPosition(userTask.targetPosition))
                 {
-                    targetLocation.MaterialCode = "parent_pallet";
-                }
-                targetLocation.Lock = false;
-                await _locations.UpdateAsync(targetLocation);
-            }
+                    string matCode = !string.IsNullOrEmpty(userTask.palletNo) ? userTask.palletNo : "Cargo";
+                    await UpdateHandoverLocationPairMaterial(userTask.targetPosition, matCode, $"放货完成-任务{userTask.requestCode}");
 
+                    // 区分单任务与分组任务：
+                    // - 单条任务（移库/出入库）：没有后续第二段，结单时立即成对解锁终点接驳位
+                    // - 分组任务第一段：终点是中转接驳位，保持锁定 (Lock=true)，等待第二段取货 (PickDown) 时再同步解锁
+                    if (string.IsNullOrEmpty(userTask.taskGroupNo))
+                    {
+                        await UnlockHandoverPairAsync(userTask.targetPosition);
+                    }
+                    else
+                    {
+                        await _loggerManager.LogAndLogCritical(
+                            $"[分组中转接驳位锁定保护] 任务组 {userTask.taskGroupNo} 第一段任务 {userTask.requestCode} 完成，终点接驳位 {userTask.targetPosition} 已标记物料并继续保持锁定，等待后续第二段取货时解锁");
+                    }
+                }
+                else
+                {
+                    if (userTask.taskType == TaskTypeEnum.ParentPallet && string.IsNullOrEmpty(userTask.taskGroupNo))
+                    {
+                        targetLocation.MaterialCode = "parent_pallet";
+                        targetLocation.Lock = false;
+                    }
+                    else if (!string.IsNullOrEmpty(userTask.taskGroupNo) && userTask.priority == 1)
+                    {
+                        // 分组任务第一段（起点 -> 中转位）完成时，在中转位标记当前物料/托盘，保持锁定
+                        string matCode = !string.IsNullOrEmpty(userTask.palletNo) ? userTask.palletNo : "Cargo";
+                        targetLocation.MaterialCode = matCode;
+                        await _loggerManager.LogAndLogCritical(
+                            $"[中转位物料标记] 任务组 {userTask.taskGroupNo} 的第一段任务 {userTask.requestCode} 完成，第一段中转终点 {userTask.targetPosition} 已标记物料: {matCode} (保持锁定待第二段取货)");
+
+                        // 同时同步标记同组第二段任务的起点中转储位
+                        var nextTask = await _userTasks.FirstOrDefaultAsync(x => x.taskGroupNo == userTask.taskGroupNo && x.priority == 2);
+                        if (nextTask != null && !string.IsNullOrEmpty(nextTask.sourcePosition) && nextTask.sourcePosition != userTask.targetPosition)
+                        {
+                            var nextSourceLocation = await FindLocationAsync(nextTask.sourcePosition);
+                            if (nextSourceLocation != null)
+                            {
+                                nextSourceLocation.MaterialCode = matCode;
+                                await _locations.UpdateAsync(nextSourceLocation);
+                                await _loggerManager.LogAndLogCritical(
+                                    $"[中转位物料标记-联动] 任务组 {userTask.taskGroupNo} 同步标记第二段中转起点 {nextTask.sourcePosition} 物料: {matCode}");
+                            }
+                        }
+                    }
+                    else if (userTask.taskType == TaskTypeEnum.Transfer || userTask.taskType == TaskTypeEnum.In)
+                    {
+                        // 移库任务或普通入库任务：终点写入物料/托盘号并解锁
+                        string matCode = !string.IsNullOrEmpty(userTask.palletNo) ? userTask.palletNo : "Cargo";
+                        targetLocation.MaterialCode = matCode;
+                        targetLocation.Lock = false;
+                    }
+                    else
+                    {
+                        targetLocation.Lock = false;
+                    }
+
+                    await _locations.UpdateAsync(targetLocation);
+                }
+            }
+            else
+            {
+                // 若终点是接驳位且为单条任务，依然尝试成对解锁
+                if (IsHandoverPosition(userTask.targetPosition) && string.IsNullOrEmpty(userTask.taskGroupNo))
+                {
+                    await UnlockHandoverPairAsync(userTask.targetPosition);
+                }
+
+                await _loggerManager.LogAndLogCritical(
+                    $"[储位查找警报] 任务 {userTask.requestCode} 完成时未在储位表中匹配到目标储位 {userTask.targetPosition}");
+            }
         }
 
        
 
         /// <summary>
         /// 处理出库任务的 PLC 指令
-        /// 当出库任务的第二条完成时，发送 PLC 设置目的段指令
+        /// 当出库任务完成时（分组第二条或单条任务），发送 PLC 设置目的段指令
         /// - DCI 出库：在 M401 设置目的段
-        /// - ServerPack 出库：在 M202 设置目的段
+        /// - ServerPack 出库：在 M201 设置目的段
         /// </summary>
         private async Task HandleDciOutboundPlcCommand(RCS_UserTasks userTask)
         {
             try
             {
-                // 判断是否是分组任务的第二条
-                if (string.IsNullOrEmpty(userTask.taskGroupNo)) return;
+                // 兼容：分组第二条任务 (priority == 2) 或 单条出库任务 (taskGroupNo 为空)
+                bool isGroupSecond = !string.IsNullOrEmpty(userTask.taskGroupNo) && userTask.priority == 2;
+                bool isSingleOutbound = string.IsNullOrEmpty(userTask.taskGroupNo);
 
-                // 只处理第二条任务 (priority == 2)
-                if (userTask.priority != 2) return;
+                if (!isGroupSecond && !isSingleOutbound) return;
 
-                var tar = await _wmmTasks.FirstOrDefaultAsync(x => x.RequestId == userTask.requestCode);
+                var tar = await _wmmTasks.FirstOrDefaultAsync(x => x.RequestId == userTask.requestCode || x.TaskNo == userTask.taskCode);
 
-                // 从 Remarks 中提取 toLocation
-                // 格式：出库任务从交接位XXX到出库线入口YYY,M401
-                //if (string.IsNullOrEmpty(userTask.remarks)) return;
-
-                //string[] remarksParts = userTask.remarks.Split(',');
-                //if (remarksParts.Length < 2) return;
-
-                if (tar==null)
+                if (tar == null)
                 {
                     return;
                 }
@@ -681,31 +855,201 @@ namespace Spark.Domain.Worker
         }
 
         /// <summary>
-        /// 解锁任务相关的储位
+        /// 解锁接驳位及其成对关联储位（_1 与 _2）
+        /// </summary>
+        private async Task UnlockHandoverPairAsync(string? position)
+        {
+            if (string.IsNullOrWhiteSpace(position) || !IsHandoverPosition(position)) return;
+
+            string trimmed = position.Trim();
+            string baseName = trimmed;
+            if (baseName.EndsWith("_1", StringComparison.OrdinalIgnoreCase) || baseName.EndsWith("_2", StringComparison.OrdinalIgnoreCase))
+            {
+                baseName = baseName.Substring(0, baseName.Length - 2);
+            }
+
+            var pairNames = new[] { $"{baseName}_1", $"{baseName}_2", baseName, trimmed };
+            var unlockedIds = new HashSet<int>();
+
+            await _loggerManager.LogAndLogCritical(
+                $"[成对接驳位解锁-开始] 针对接驳位编码 {position} 展开成对候选查找: [{string.Join(", ", pairNames.Distinct())}]");
+
+            foreach (var posName in pairNames.Distinct())
+            {
+                var loc = await FindLocationAsync(posName);
+                if (loc != null && !unlockedIds.Contains(loc.Id))
+                {
+                    unlockedIds.Add(loc.Id);
+                    bool prevLock = loc.Lock;
+                    if (loc.Lock)
+                    {
+                        // 安全拦截：检查当前接驳位是否已被其他未完成任务占用（作为终点且未完成放货结单，或作为起点且尚未取走货物）
+                        var activeTask = await _userTasks.FirstOrDefaultAsync(t => 
+                            !t.IsCancelled && 
+                            ((t.targetPosition == posName && t.taskStatus < TaskStatuEnum.TaskFinish) ||
+                             (t.sourcePosition == posName && t.taskStatus < TaskStatuEnum.PickDown)));
+
+                        if (activeTask != null)
+                        {
+                            await _loggerManager.LogAndLogCritical(
+                                $"[成对接驳位解锁-安全拦截] 接驳储位 {loc.NodeRemark ?? loc.Name} (ID={loc.Id}) 仍有在途/在位任务 {activeTask.requestCode}(ID={activeTask.ID}, 状态={activeTask.taskStatus}) 占用中，禁止解锁，保持 Lock=true");
+                            continue;
+                        }
+
+                        loc.Lock = false;
+                        await _locations.UpdateAsync(loc);
+                        await _loggerManager.LogAndLogCritical(
+                            $"[成对接驳位解锁-已解锁] 接驳储位 {loc.NodeRemark ?? loc.Name} (ID={loc.Id}, 原Lock={prevLock}) 状态已置为 Lock=false");
+                    }
+                    else
+                    {
+                        await _loggerManager.LogAndLogCritical(
+                            $"[成对接驳位解锁-无需重复解] 接驳储位 {loc.NodeRemark ?? loc.Name} (ID={loc.Id}) 当前本身已处于未锁定状态(Lock=false)");
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 解锁任务相关的储位（支持接驳位成对 _1 与 _2 同步解锁）
         /// </summary>
         private async Task UnlockTaskLocations(RCS_UserTasks task)
         {
-            // 获取源储位和目标储位
-            var sourceLocation = await _locations.FirstOrDefaultAsync(l => l.NodeRemark == task.sourcePosition);
-            var targetLocation = await _locations.FirstOrDefaultAsync(l => l.NodeRemark == task.targetPosition);
-
-            // 解锁源储位
-            if (sourceLocation != null)
+            // 解锁源储位（若是接驳位则成对解锁）
+            if (IsHandoverPosition(task.sourcePosition))
             {
-                sourceLocation.Lock = false;
-                await _locations.UpdateAsync(sourceLocation);
+                await _loggerManager.LogAndLogCritical(
+                    $"[储位解锁-源接驳位] 任务 {task.requestCode}(ID={task.ID}, 任务组={task.taskGroupNo ?? "无"}) 起点为接驳位 {task.sourcePosition}，执行成对解锁");
+                await UnlockHandoverPairAsync(task.sourcePosition);
+            }
+            else
+            {
+                var sourceLocation = await FindLocationAsync(task.sourcePosition);
+                if (sourceLocation != null)
+                {
+                    if (sourceLocation.Lock)
+                    {
+                        sourceLocation.Lock = false;
+                        await _locations.UpdateAsync(sourceLocation);
+                        await _loggerManager.LogAndLogCritical(
+                            $"[储位解锁-源普通储位] 任务 {task.requestCode}(ID={task.ID}) 起点储位 {task.sourcePosition}(ID={sourceLocation.Id}) 成功解锁置为 Lock=false");
+                    }
+                }
+                else
+                {
+                    await _loggerManager.LogAndLogCritical(
+                        $"[储位解锁-源储位未查到] 任务 {task.requestCode}(ID={task.ID}) 起点 {task.sourcePosition} 在储位表中未匹配到实体");
+                }
             }
 
-            // 解锁目标储位
-            if (targetLocation != null)
+            // 解锁目标储位（若是接驳位则成对解锁）
+            if (IsHandoverPosition(task.targetPosition))
             {
-                targetLocation.Lock = false;
-                await _locations.UpdateAsync(targetLocation);
+                await _loggerManager.LogAndLogCritical(
+                    $"[储位解锁-目标接驳位] 任务 {task.requestCode}(ID={task.ID}, 任务组={task.taskGroupNo ?? "无"}) 终点为接驳位 {task.targetPosition}，执行成对解锁");
+                await UnlockHandoverPairAsync(task.targetPosition);
+            }
+            else
+            {
+                var targetLocation = await FindLocationAsync(task.targetPosition);
+                if (targetLocation != null)
+                {
+                    if (targetLocation.Lock)
+                    {
+                        targetLocation.Lock = false;
+                        await _locations.UpdateAsync(targetLocation);
+                        await _loggerManager.LogAndLogCritical(
+                            $"[储位解锁-目标普通储位] 任务 {task.requestCode}(ID={task.ID}) 终点储位 {task.targetPosition}(ID={targetLocation.Id}) 成功解锁置为 Lock=false");
+                    }
+                }
+                else
+                {
+                    await _loggerManager.LogAndLogCritical(
+                        $"[储位解锁-目标储位未查到] 任务 {task.requestCode}(ID={task.ID}) 终点 {task.targetPosition} 在储位表中未匹配到实体");
+                }
             }
 
             await _loggerManager.LogAndLogCritical(
-                $"[任务取消] {task.requestCode}，已解锁相关储位，" +
-                $"起点：{task.sourcePosition}，终点：{task.targetPosition}");
+                $"[储位解锁处理完毕] 任务 {task.requestCode}(ID={task.ID})，起点：{task.sourcePosition}，终点：{task.targetPosition}");
+        }
+
+        /// <summary>
+        /// 根据编码或备注查找储位（支持 NodeRemark 和 Name 双字段匹配及去空格容错）
+        /// </summary>
+        private async Task<RCS_Locations?> FindLocationAsync(string? positionCode)
+        {
+            if (string.IsNullOrWhiteSpace(positionCode)) return null;
+            var trimmed = positionCode.Trim();
+            return await _locations.FirstOrDefaultAsync(l => 
+                l.NodeRemark == trimmed || 
+                l.Name == trimmed || 
+                l.NodeRemark == positionCode || 
+                l.Name == positionCode);
+        }
+
+        /// <summary>
+        /// 判断是否为接驳位（以 09H 开头）
+        /// </summary>
+        private bool IsHandoverPosition(string? position)
+        {
+            if (string.IsNullOrWhiteSpace(position)) return false;
+            return position.Trim().StartsWith("09H", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// 更新接驳位及其成对关联储位（_1 与 _2）的物料编码（MaterialCode）
+        /// </summary>
+        /// <param name="position">接驳位编码（如 09H0100B_2）</param>
+        /// <param name="materialCode">物料编码/托盘号，若为 null 则清空</param>
+        /// <param name="actionDesc">业务动作描述</param>
+        private async Task UpdateHandoverLocationPairMaterial(string? position, string? materialCode, string actionDesc)
+        {
+            if (!IsHandoverPosition(position)) return;
+
+            string trimmed = position!.Trim();
+            var posList = new List<string> { trimmed };
+
+            if (trimmed.EndsWith("_1"))
+            {
+                posList.Add(trimmed.Substring(0, trimmed.Length - 2) + "_2");
+            }
+            else if (trimmed.EndsWith("_2"))
+            {
+                posList.Add(trimmed.Substring(0, trimmed.Length - 2) + "_1");
+            }
+            else
+            {
+                posList.Add(trimmed + "_1");
+                posList.Add(trimmed + "_2");
+            }
+
+            foreach (var pos in posList.Distinct())
+            {
+                var loc = await FindLocationAsync(pos);
+                if (loc != null)
+                {
+                    // 若是清空物料标记，检查是否有其他在途/在位任务正在占用该储位，若有则跳过清空以防误清
+                    if (string.IsNullOrEmpty(materialCode))
+                    {
+                        var activeTask = await _userTasks.FirstOrDefaultAsync(t => 
+                            !t.IsCancelled && 
+                            ((t.targetPosition == pos && t.taskStatus < TaskStatuEnum.TaskFinish) ||
+                             (t.sourcePosition == pos && t.taskStatus < TaskStatuEnum.PickDown)));
+
+                        if (activeTask != null)
+                        {
+                            await _loggerManager.LogAndLogCritical(
+                                $"[接驳位物料清空-安全拦截] 接驳储位 {loc.NodeRemark ?? loc.Name} 仍有在途/在位任务 {activeTask.requestCode}(ID={activeTask.ID}) 占用中，跳过物料清空");
+                            continue;
+                        }
+                    }
+
+                    loc.MaterialCode = materialCode;
+                    await _locations.UpdateAsync(loc);
+                    await _loggerManager.LogAndLogCritical(
+                        $"[接驳位物料更新-{actionDesc}] 接驳储位 {loc.NodeRemark ?? loc.Name} 物料标记已更新为: {(materialCode ?? "空(已清空)")}");
+                }
+            }
         }
 
 
@@ -805,15 +1149,17 @@ namespace Spark.Domain.Worker
                     var canceledPreviousTask = previousTasks.FirstOrDefault(t => t.taskStatus == TaskStatuEnum.Canceled);
                     if (canceledPreviousTask != null)
                     {
-                        //把前置任务的储位都解锁了
-                       await UnlockTaskLocations(canceledPreviousTask);
+                        await _loggerManager.LogAndLogCritical(
+                            $"[分组任务级联取消-前置检查] 任务组 {taskGroupNo} 发现前置任务 {canceledPreviousTask.requestCode}(ID={canceledPreviousTask.ID}, 优先级={canceledPreviousTask.priority}, IsCancelled={canceledPreviousTask.IsCancelled}) 处于 Canceled 状态，准备级联取消当前任务 {nextTask.requestCode}(ID={nextTask.ID}, 优先级={nextTask.priority}) 及后续任务");
 
+                        //把前置任务的储位都解锁了
+                        await UnlockTaskLocations(canceledPreviousTask);
 
                         // 前置任务被取消，需要级联取消当前任务及后续任务
                         await CancelTaskAndFollowing(nextTask, allGroupTasks);
                         await _loggerManager.LogAndLogCritical(
-                            $"[分组任务级联取消] 任务组 {taskGroupNo} 的前置任务 {canceledPreviousTask.requestCode} 已取消，" +
-                            $"当前任务 {nextTask.requestCode} 及后续任务已级联取消");
+                            $"[分组任务级联取消-完成] 任务组 {taskGroupNo} 的前置任务 {canceledPreviousTask.requestCode} 已取消，" +
+                            $"当前任务 {nextTask.requestCode} 及后续任务已全部级联取消完成");
                         return;
                     }
 
@@ -870,6 +1216,9 @@ namespace Spark.Domain.Worker
                     .Where(t => t.priority >= currentTask.priority && t.taskStatus < TaskStatuEnum.TaskFinish)
                     .ToList();
 
+                await _loggerManager.LogAndLogCritical(
+                    $"[级联取消-开始处理] 任务组 {currentTask.taskGroupNo} 从任务 {currentTask.requestCode}(ID={currentTask.ID}, 优先级={currentTask.priority}) 开始，共筛选出 {tasksToCancel.Count} 个待级联取消的任务");
+
                 foreach (var task in tasksToCancel)
                 {
                     // 处理 NDC 任务
@@ -880,6 +1229,8 @@ namespace Spark.Domain.Worker
                         {
                             ndcTask.SetStatus(TaskStatuEnum.Canceled);
                             await _ndcTaskRepos.UpdateAsync(ndcTask);
+                            await _loggerManager.LogAndLogCritical(
+                                $"[级联取消-NDC任务直接取消] 任务组 {task.taskGroupNo} 的 NDC 任务 {ndcTask.SchedulTaskNo}(NdcTaskId={ndcTask.NdcTaskId}) 状态置为 Canceled");
                         }
                         else
                         {
@@ -887,13 +1238,18 @@ namespace Spark.Domain.Worker
                             {
                                 ndcTask.CancelTask = true;
                                 await _ndcTaskRepos.UpdateAsync(ndcTask);
+                                await _loggerManager.LogAndLogCritical(
+                                    $"[级联取消-NDC任务标记取消] 任务组 {task.taskGroupNo} 的 NDC 任务 {ndcTask.SchedulTaskNo}(NdcTaskId={ndcTask.NdcTaskId}, 状态={ndcTask.TaskStatus}) 标记 CancelTask=true 待发送取消");
                             }
                         }
                     }
 
                     // 更新用户任务状态
+                    var prevStatus = task.taskStatus;
                     task.taskStatus = TaskStatuEnum.Canceled;
                     task.IsCancelled = true;
+                    task.endTime = DateTime.Now;
+                    task.executedTime = DateTime.Now;
                     await _userTasks.UpdateAsync(task);
 
                     // 级联取消状态上报
@@ -903,7 +1259,13 @@ namespace Spark.Domain.Worker
                     await UnlockTaskLocations(task);
 
                     await _loggerManager.LogAndLogCritical(
-                        $"[级联取消] 任务 {task.requestCode} 已取消并解锁（优先级 {task.priority}）");
+                        $"[级联取消-单项执行] 任务 {task.requestCode}(ID={task.ID}, 任务组={task.taskGroupNo}, 优先级={task.priority}, 原状态={prevStatus}, 原IsCancelled={task.IsCancelled}) 状态已置为 Canceled，IsCancelled 置为 true 并解锁储位");
+                }
+
+                // 确保任务组内所有任务（包含前置已完成任务）涉及的储位全部检查解锁
+                foreach (var groupTask in allGroupTasks)
+                {
+                    await UnlockTaskLocations(groupTask);
                 }
             }
             catch (Exception ex)
@@ -951,19 +1313,34 @@ namespace Spark.Domain.Worker
         /// </summary>
         private async Task CreateNdcTask(RCS_UserTasks task, List<RCS_Locations> locations)
         {
-            // 获取起点和终点位置信息
-            var pickupLocation = locations.FirstOrDefault(l => l.NodeRemark == task.sourcePosition);
-            var unloadLocation = locations.FirstOrDefault(l => l.NodeRemark == task.targetPosition);
+            // 获取起点和终点位置信息（双字段容错查找）
+            string src = task.sourcePosition?.Trim() ?? "";
+            string tgt = task.targetPosition?.Trim() ?? "";
+            var pickupLocation = locations.FirstOrDefault(l => l.NodeRemark == src || l.Name == src || l.NodeRemark == task.sourcePosition || l.Name == task.sourcePosition);
+            var unloadLocation = locations.FirstOrDefault(l => l.NodeRemark == tgt || l.Name == tgt || l.NodeRemark == task.targetPosition || l.Name == task.targetPosition);
 
             if (pickupLocation == null || unloadLocation == null)
             {
+                string invalidReason = "";
+                if (pickupLocation == null && unloadLocation == null)
+                    invalidReason = $"起点储位[{task.sourcePosition}]和终点储位[{task.targetPosition}]在储位表中均不存在";
+                else if (pickupLocation == null)
+                    invalidReason = $"起点储位[{task.sourcePosition}]在储位表中不存在";
+                else
+                    invalidReason = $"终点储位[{task.targetPosition}]在储位表中不存在";
+
                 await _loggerManager.LogAndLogError(
-                    $"任务 {task.requestCode} 的起点或终点位置无效。起点：{task.sourcePosition}，终点：{task.targetPosition}");
+                    $"[创建NDC任务失败-库位无效直接取消] 任务 {task.requestCode}(ID={task.ID}, 任务组={task.taskGroupNo ?? "无"}, 原IsCancelled={task.IsCancelled}) 因【{invalidReason}】被直接置为 Canceled 并上报 WMS！(注: 此场景不修改IsCancelled)");
                 task.taskStatus = TaskStatuEnum.Canceled;
+                task.endTime = DateTime.Now;
+                task.executedTime = DateTime.Now;
                 await _userTasks.UpdateAsync(task);
                 
                 // 起点或终点无效导致的取消状态上报
                 await CreateWmsInteraction(task, 3, 3);
+                
+                // 解锁可能占用的储位
+                await UnlockTaskLocations(task);
                 
                 return;
             }

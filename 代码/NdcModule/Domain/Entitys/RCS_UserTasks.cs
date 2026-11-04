@@ -114,6 +114,13 @@ namespace AciModule.Domain.Entitys
 
         public bool IsCancelled { get; set; }
 
+        /// <summary>
+        /// 用户设定优先级 (顶层)
+        /// </summary>
+        public int userPriority { get; set; }
+
+
+
         public override object[] GetKeys()
         {
             return new object[] { ID };

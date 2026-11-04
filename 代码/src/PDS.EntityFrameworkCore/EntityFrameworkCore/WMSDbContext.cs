@@ -126,6 +126,8 @@ namespace PDS.EntityFrameworkCore
 
         public DbSet<AciModule.Domain.Entitys.CoupEventLog> CoupEventLog { get; set; }
 
+        public DbSet<AciModule.Domain.Entitys.RCS_AgvEventCodeDescription> RCS_AgvEventCodeDescription { get; set; }
+
        
         #endregion
 

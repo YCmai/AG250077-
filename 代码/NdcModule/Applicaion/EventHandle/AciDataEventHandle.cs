@@ -1,4 +1,4 @@
-﻿using AciModule.Domain;
+using AciModule.Domain;
 using AciModule.Domain.Entitys;
 //using AciModule.Domain.Queue;
 using AciModule.Domain.Service;
@@ -163,12 +163,8 @@ namespace AciModule.Applicaion.EventHandle
                     case AciHostEventTypeEnum.LoadHostSyncronisation:
                         try
                         {
-                            var sw = System.Diagnostics.Stopwatch.StartNew();
-                            _logger.LogCritical($"[耗时统计] 开始处理 LoadingHostSyncronisation(到达取货站点前) 事件, NdcTaskId: {ev.Parameter2}");
-                            //入库这里要锁定滚筒线
+                            // 入库这里要锁定滚筒线
                             await HandleLoadHostSyncronisationEvent(ev);
-                            sw.Stop();
-                            _logger.LogCritical($"[耗时统计] 完成处理 LoadingHostSyncronisation(到达取货站点前) 事件, 耗时: {sw.ElapsedMilliseconds} ms");
                         }
                         catch (Exception ex)
                         {
@@ -178,12 +174,8 @@ namespace AciModule.Applicaion.EventHandle
                     case AciHostEventTypeEnum.LoadingHostSyncronisation:
                         try
                         {
-                            var sw = System.Diagnostics.Stopwatch.StartNew();
-                            _logger.LogCritical($"[耗时统计] 开始处理 LoadingHostSyncronisation(装货完成同步) 事件, NdcTaskId: {ev.Parameter2}");
-                            //入库这里要解锁储位
+                            // 入库这里要解锁储位
                             await HandleLoadingHostSyncronisationEvent(ev);
-                            sw.Stop();
-                            _logger.LogCritical($"[耗时统计] 完成处理 LoadingHostSyncronisation(装货完成同步) 事件, 耗时: {sw.ElapsedMilliseconds} ms");
                         }
                         catch (Exception ex)
                         {
@@ -193,12 +185,8 @@ namespace AciModule.Applicaion.EventHandle
                     case AciHostEventTypeEnum.UnloadHostSyncronisation:
                         try
                         {
-                            var sw = System.Diagnostics.Stopwatch.StartNew();
-                            _logger.LogCritical($"[耗时统计] 开始处理 UnloadHostSyncronisation(卸货同步) 事件, NdcTaskId: {ev.Parameter2}");
-                            //出库任务分组第二条需要锁定 PLC 滚筒段
+                            // 出库任务分组第二条需要锁定 PLC 滚筒段
                             await HandleUnloadHostSyncronisationEvent(ev);
-                            sw.Stop();
-                            _logger.LogCritical($"[耗时统计] 完成处理 UnloadHostSyncronisation(卸货同步) 事件, 耗时: {sw.ElapsedMilliseconds} ms");
                         }
                         catch (Exception ex)
                         {
@@ -208,12 +196,8 @@ namespace AciModule.Applicaion.EventHandle
                     case AciHostEventTypeEnum.UnloadingHostSyncronisation:
                         try
                         {
-                            var sw = System.Diagnostics.Stopwatch.StartNew();
-                            _logger.LogCritical($"[耗时统计] 开始处理 UnloadingHostSyncronisation(卸货完成同步) 事件, NdcTaskId: {ev.Parameter2}");
-                            //出库任务分组第二条需要解锁 PLC 滚筒段
+                            // 出库任务分组第二条需要解锁 PLC 滚筒段
                             await HandleUnloadingHostSyncronisationEvent(ev);
-                            sw.Stop();
-                            _logger.LogCritical($"[耗时统计] 完成处理 UnloadingHostSyncronisation(卸货完成同步) 事件, 耗时: {sw.ElapsedMilliseconds} ms");
                         }
                         catch (Exception ex)
                         {
@@ -419,7 +403,7 @@ namespace AciModule.Applicaion.EventHandle
                         try
                         {
                             _logger.LogCritical($"ResetStart任务编号{ev.Index}系统重启。");
-                            await HandleResetStartEvent(ev);
+                            //await HandleResetStartEvent(ev);
                         }
                         catch (Exception ex)
                         {
@@ -430,7 +414,7 @@ namespace AciModule.Applicaion.EventHandle
                         try
                         {
                             _logger.LogCritical($"ResetStart2任务编号{ev.Index}系统重启。");
-                            await HandleResetStartEvent(ev);
+                           //await HandleResetStartEvent(ev);
                         }
                         catch (Exception ex)
                         {
@@ -566,19 +550,20 @@ namespace AciModule.Applicaion.EventHandle
         /// </remarks>
         private async Task HandleOrderStartEvent(AciEvent ev)
         {
-
             var ndcTasks = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2 && x.TaskStatus == TaskStatuEnum.None);
             if (ndcTasks != null)
             {
                 ndcTasks.SetStatus(TaskStatuEnum.TaskStart);
                 ndcTasks.SetOrderIndex(ev.Index);
                 await _ndcTask.UpdateAsync(ndcTasks);
+                _logger.LogCritical($"[ACI步骤-订单开始] 任务 {ndcTasks.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 状态变更: None -> TaskStart, OrderIndex={ev.Index}");
                 return;
             }
             var ndcTasksInProgress = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2 && x.TaskStatus == TaskStatuEnum.TaskStart);
             if (ndcTasksInProgress != null)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.TaskStart, ndcTasksInProgress.PickupHeight, ndcTasksInProgress.UnloadHeight);
+                _logger.LogCritical($"[ACI步骤-回复开始] 任务 {ndcTasksInProgress.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC TaskStart确认 (取货高度={ndcTasksInProgress.PickupHeight}, 卸货高度={ndcTasksInProgress.UnloadHeight}, OrderIndex={ev.Index})");
                 return;
             }
         }
@@ -593,13 +578,13 @@ namespace AciModule.Applicaion.EventHandle
         /// </remarks>
         private async Task HandleMoveToLoadEvent(AciEvent ev)
         {
-
             var move = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2 && x.TaskStatus == TaskStatuEnum.TaskStart);
             if (move != null)
             {
                 move.SetStatus(TaskStatuEnum.ConfirmCar, ev.Parameter1);
                 move.SetOrderIndex(ev.Index);
                 await _ndcTask.UpdateAsync(move);
+                _logger.LogCritical($"[ACI步骤-移向装货点] 任务 {move.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 状态变更: TaskStart -> ConfirmCar(分配AGV={ev.Parameter1}), OrderIndex={ev.Index}");
             }
         }
 
@@ -613,10 +598,8 @@ namespace AciModule.Applicaion.EventHandle
         /// </remarks>
         private async Task HandleLoadHostSyncronisationEvent(AciEvent ev)
         {
-          
             try
             {
-               
                 var load0 = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2 && x.TaskStatus == TaskStatuEnum.ConfirmCar);
                 if (load0 != null)
                 {
@@ -628,6 +611,7 @@ namespace AciModule.Applicaion.EventHandle
 
                     load0.SetStatus(TaskStatuEnum.PickingUp);
                     await _ndcTask.UpdateAsync(load0);
+                    _logger.LogCritical($"[ACI步骤-到达装货点] 任务 {load0.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 状态变更: ConfirmCar -> PickingUp (开始装货/取货)");
                     return;
                 }
 
@@ -638,12 +622,11 @@ namespace AciModule.Applicaion.EventHandle
                     var upDepth = 0;
 
                     _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.PickingUp, upHeight, upDepth);
-                    _logger.LogCritical($"[耗时统计] 开始处理 LoadingHostSyncronisation(到达取货站点前-回复NDC) 事件");
+                    _logger.LogCritical($"[ACI步骤-回复装货] 任务 {load1.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC PickingUp确认 (取货高度={upHeight}, 深度={upDepth}, OrderIndex={ev.Index})");
                 }
             }
             catch (Exception ex)
             {
-
                 _logger.LogError($"HandleLoadHostSyncronisationEvent任务报错异常-{ex.Message}");
             }
         }
@@ -886,13 +869,12 @@ namespace AciModule.Applicaion.EventHandle
         /// </remarks>
         private async Task HandleLoadingHostSyncronisationEvent(AciEvent ev)
         {
-          
             var vehicleAtLoad0 = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2);
            
             if (ev.Parameter2 == (int)TaskStatuEnum.CarWash)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.PickDown, 0, 0);
-                _logger.LogCritical($"[耗时统计] 开始处理 LoadingHostSyncronisation(装货完成同步-回复NDC) 事件, NdcTaskId: {ev.Parameter2}");
+                _logger.LogCritical($"[ACI步骤-洗车装货完成] NdcTaskId={ev.Parameter2} 回复NDC PickDown确认 (OrderIndex={ev.Index})");
                 return;
             }
 
@@ -906,8 +888,8 @@ namespace AciModule.Applicaion.EventHandle
                 }
 
                 loadDone0.SetStatus(TaskStatuEnum.PickDown);
-
                 await _ndcTask.UpdateAsync(loadDone0);
+                _logger.LogCritical($"[ACI步骤-装货完成] 任务 {loadDone0.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 状态变更: PickingUp -> PickDown (装货/取货完成)");
                 return;
             }
 
@@ -915,7 +897,7 @@ namespace AciModule.Applicaion.EventHandle
             if (loadDone1 != null)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.PickDown, 0, 0);
-                _logger.LogCritical($"[耗时统计] 开始处理 LoadingHostSyncronisation(装货完成同步-回复NDC) 事件");
+                _logger.LogCritical($"[ACI步骤-回复装货完成] 任务 {loadDone1.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC PickDown确认 (OrderIndex={ev.Index})");
                 return;
             }
         }
@@ -942,16 +924,13 @@ namespace AciModule.Applicaion.EventHandle
                     return true; // 不是出库任务，不需要锁定
                 }
 
-                // 判断是否是分组任务
-                if (string.IsNullOrEmpty(userTask.taskGroupNo))
-                {
-                    return true; // 不是分组任务，不需要锁定
-                }
+                // 兼容：分组第二条任务 (priority == 2) 或 单条出库任务 (taskGroupNo 为空)
+                bool isGroupSecondTask = !string.IsNullOrEmpty(userTask.taskGroupNo) && userTask.priority == 2;
+                bool isSingleOutbound = string.IsNullOrEmpty(userTask.taskGroupNo);
 
-                // 判断是否是第二条任务 (priority == 2)
-                if (userTask.priority != 2)
+                if (!isGroupSecondTask && !isSingleOutbound)
                 {
-                    return true; // 不是第二条任务，不需要锁定
+                    return true; // 既不是分组第二条，也不是单条出库任务，不需要锁定
                 }
 
                 // 根据终点判断出库类型，并确定实际段口号
@@ -961,12 +940,21 @@ namespace AciModule.Applicaion.EventHandle
                 if (toLocation == "ServerPackOut")
                 {
                     actualSegmentNo = "M201";
-                    _logger.LogCritical($"[PLC锁定-出库] 任务 {ndcTask.SchedulTaskNo} 是 ServerPack 出库分组第二条，段口={actualSegmentNo}");
+                    _logger.LogCritical($"[PLC锁定-出库] 任务 {ndcTask.SchedulTaskNo} 是 ServerPack 出库(分组第2条/单条)，段口={actualSegmentNo}");
                 }
                 else
                 {
                     actualSegmentNo = "M401";
-                    _logger.LogCritical($"[PLC锁定-出库] 任务 {ndcTask.SchedulTaskNo} 是 DCI 出库分组第二条，段口={actualSegmentNo}");
+                    _logger.LogCritical($"[PLC锁定-出库] 任务 {ndcTask.SchedulTaskNo} 是 DCI 出库(分组第2条/单条)，段口={actualSegmentNo}");
+                }
+
+                // 关键防呆：先检查滚筒段口是否存在物料占位（HasPallet=1）。
+                // 如果存在物料，绝对不能提前下发锁定指令（否则滚筒停止转动，已有物料无法流走导致死锁卡死），必须等待滚筒清空。
+                var rollerStatus = await _rollerStatus.FirstOrDefaultAsync(x => x.RollerSegmentNo == actualSegmentNo);
+                if (rollerStatus != null && rollerStatus.HasPallet == 1)
+                {
+                    _logger.LogWarning($"[PLC锁定-出库-防呆] 段口 {actualSegmentNo} 仍存在物料(HasPallet=1)，暂不下发锁定指令，任务 {ndcTask.SchedulTaskNo} 保持等待滚筒清空");
+                    return false; // 返回 false 阻止状态变更为 Unloading，等待下次重试
                 }
 
                 // 锁定命令码
@@ -996,23 +984,11 @@ namespace AciModule.Applicaion.EventHandle
                         Remarks = $"出库任务-锁定段口: {actualSegmentNo}, 任务号: {ndcTask.SchedulTaskNo}"
                     };
                     await _plcCommandQueue.InsertAsync(plcCommand);
-                    _logger.LogCritical($"[PLC锁定-出库] 创建锁定指令：段口={actualSegmentNo}, 任务号={ndcTask.SchedulTaskNo}");
+                    _logger.LogCritical($"[PLC锁定-出库] 确认段口无物料占用，创建锁定指令：段口={actualSegmentNo}, 任务号={ndcTask.SchedulTaskNo}");
                     
                     // 刚创建指令，返回 false 等待下次检查
                     // return false;
                 }
-
-                // 检查锁定状态（不等待，直接检查当前状态）
-                //var rollerStatus = await _rollerStatus.FirstOrDefaultAsync(x => x.RollerSegmentNo == actualSegmentNo);
-                //if (rollerStatus != null && rollerStatus.IsLocked == 1)
-                //{
-                //    _logger.LogCritical($"[PLC锁定-出库] 段口 {actualSegmentNo} 已锁定，任务 {ndcTask.SchedulTaskNo} 可以继续");
-                //    return true;
-                //}
-
-                //// 未锁定，返回 false 等待下次重试
-                //_logger.LogInformation($"[PLC锁定-出库] 段口 {actualSegmentNo} 尚未锁定，任务 {ndcTask.SchedulTaskNo} 等待下次检查");
-                //return false;
 
                 return true;
             }
@@ -1045,16 +1021,13 @@ namespace AciModule.Applicaion.EventHandle
                     return true; // 不是出库任务，不需要解锁
                 }
 
-                // 判断是否是分组任务
-                if (string.IsNullOrEmpty(userTask.taskGroupNo))
-                {
-                    return true; // 不是分组任务，不需要解锁
-                }
+                // 兼容：分组第二条任务 (priority == 2) 或 单条出库任务 (taskGroupNo 为空)
+                bool isGroupSecondTask = !string.IsNullOrEmpty(userTask.taskGroupNo) && userTask.priority == 2;
+                bool isSingleOutbound = string.IsNullOrEmpty(userTask.taskGroupNo);
 
-                // 判断是否是第二条任务 (priority == 2)
-                if (userTask.priority != 2)
+                if (!isGroupSecondTask && !isSingleOutbound)
                 {
-                    return true; // 不是第二条任务，不需要解锁
+                    return true; // 既不是分组第二条，也不是单条出库任务，不需要解锁
                 }
 
                 // 根据终点判断出库类型，并确定实际段口号
@@ -1064,12 +1037,12 @@ namespace AciModule.Applicaion.EventHandle
                 if (toLocation == "ServerPackOut")
                 {
                     actualSegmentNo = "M201";
-                    _logger.LogCritical($"[PLC解锁-出库] 任务 {ndcTask.SchedulTaskNo} 是 ServerPack 出库分组第二条，段口={actualSegmentNo}");
+                    _logger.LogCritical($"[PLC解锁-出库] 任务 {ndcTask.SchedulTaskNo} 是 ServerPack 出库(分组第2条/单条)，段口={actualSegmentNo}");
                 }
                 else
                 {
                     actualSegmentNo = "M401";
-                    _logger.LogCritical($"[PLC解锁-出库] 任务 {ndcTask.SchedulTaskNo} 是 DCI 出库分组第二条，段口={actualSegmentNo}");
+                    _logger.LogCritical($"[PLC解锁-出库] 任务 {ndcTask.SchedulTaskNo} 是 DCI 出库(分组第2条/单条)，段口={actualSegmentNo}");
                 }
 
                 // 解锁命令码
@@ -1145,7 +1118,7 @@ namespace AciModule.Applicaion.EventHandle
             if (ev.Parameter2 == (int)TaskStatuEnum.CarWash)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.Unloading, 0, 0);
-                _logger.LogCritical($"[耗时统计] 开始处理 UnloadHostSyncronisation(卸货同步-回复NDC) 事件");
+                _logger.LogCritical($"[ACI步骤-洗车卸货] NdcTaskId={ev.Parameter2} 回复NDC Unloading确认 (OrderIndex={ev.Index})");
                 return;
             }
 
@@ -1160,6 +1133,7 @@ namespace AciModule.Applicaion.EventHandle
 
                 unoad0.SetStatus(TaskStatuEnum.Unloading);
                 await _ndcTask.UpdateAsync(unoad0);
+                _logger.LogCritical($"[ACI步骤-到达卸货点] 任务 {unoad0.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 状态变更: PickDown -> Unloading (开始卸货)");
             }
 
             var unoad1 = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2 && x.TaskStatus == TaskStatuEnum.Unloading);
@@ -1168,7 +1142,7 @@ namespace AciModule.Applicaion.EventHandle
                 var doneHeight = unoad1.UnloadHeight == 0 ? 0 : unoad1.UnloadHeight;
                 var upDepth = 0;
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.Unloading, doneHeight, upDepth);
-                _logger.LogCritical($"[耗时统计] 开始处理 UnloadHostSyncronisation(卸货同步-回复NDC) 事件");
+                _logger.LogCritical($"[ACI步骤-回复卸货] 任务 {unoad1.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC Unloading确认 (卸货高度={doneHeight}, 深度={upDepth}, OrderIndex={ev.Index})");
             }
 
             var unoad2 = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2 && x.TaskStatus == TaskStatuEnum.OrderAgv);
@@ -1177,7 +1151,7 @@ namespace AciModule.Applicaion.EventHandle
                 var doneHeight = unoad2.UnloadHeight == 0 ? 0 : unoad2.UnloadHeight;
                 var depth = unoad2.UnloadDepth == 0 ? 0 : unoad2.UnloadDepth;
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.Unloading, doneHeight, depth);
-                _logger.LogCritical($"[耗时统计] 开始处理 UnloadHostSyncronisation(卸货同步-回复NDC) 事件");
+                _logger.LogCritical($"[ACI步骤-回复卸货-OrderAgv] 任务 {unoad2.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC Unloading确认 (高度={doneHeight}, 深度={depth}, OrderIndex={ev.Index})");
                 return;
             }
 
@@ -1187,10 +1161,9 @@ namespace AciModule.Applicaion.EventHandle
                 var doneHeight = unoad3.UnloadHeight == 0 ? 0 : unoad3.UnloadHeight;
                 var depth = unoad3.UnloadDepth == 0 ? 0 : unoad3.UnloadDepth;
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.Unloading, doneHeight, depth);
-                _logger.LogCritical($"[耗时统计] 开始处理 UnloadHostSyncronisation(卸货同步-回复NDC) 事件");
+                _logger.LogCritical($"[ACI步骤-回复卸货-CanceledWashing] 任务 {unoad3.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC Unloading确认 (高度={doneHeight}, 深度={depth}, OrderIndex={ev.Index})");
                 return;
             }
-            
         }
 
         /// <summary>
@@ -1213,6 +1186,7 @@ namespace AciModule.Applicaion.EventHandle
             if (ev.Parameter2 == (int)TaskStatuEnum.CarWash)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.UnloadDown, 0, 0);
+                _logger.LogCritical($"[ACI步骤-洗车卸货完成] NdcTaskId={ev.Parameter2} 回复NDC UnloadDown确认 (OrderIndex={ev.Index})");
                 return;
             }
 
@@ -1224,6 +1198,7 @@ namespace AciModule.Applicaion.EventHandle
 
                 unloadDone0.SetStatus(TaskStatuEnum.UnloadDown);
                 await _ndcTask.UpdateAsync(unloadDone0);
+                _logger.LogCritical($"[ACI步骤-卸货完成] 任务 {unloadDone0.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 状态变更: Unloading -> UnloadDown (卸货完成)");
                 return;
             }
 
@@ -1231,6 +1206,7 @@ namespace AciModule.Applicaion.EventHandle
             if (unloadDone1 != null)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.UnloadDown, 0, 0);
+                _logger.LogCritical($"[ACI步骤-回复卸货完成] 任务 {unloadDone1.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC UnloadDown确认 (OrderIndex={ev.Index})");
                 return;
             }
 
@@ -1238,6 +1214,7 @@ namespace AciModule.Applicaion.EventHandle
             if (unloadDone2 != null)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.UnloadDown, 0, 0);
+                _logger.LogCritical($"[ACI步骤-回复卸货完成-OrderAgv] 任务 {unloadDone2.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC UnloadDown确认 (OrderIndex={ev.Index})");
                 return;
             }
 
@@ -1245,6 +1222,7 @@ namespace AciModule.Applicaion.EventHandle
             if (unloadDone3 != null)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.UnloadDown, 0, 0);
+                _logger.LogCritical($"[ACI步骤-回复卸货完成-CanceledWashing] 任务 {unloadDone3.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC UnloadDown确认 (OrderIndex={ev.Index})");
                 return;
             }
         }
@@ -1262,6 +1240,7 @@ namespace AciModule.Applicaion.EventHandle
             if (ev.Parameter2 == (int)TaskStatuEnum.CarWash)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.TaskFinish, 0, 0);
+                _logger.LogCritical($"[ACI步骤-洗车任务结束] NdcTaskId={ev.Parameter2} 回复NDC TaskFinish确认 (OrderIndex={ev.Index})");
                 return;
             }
             var finish0 = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2 && x.TaskStatus == TaskStatuEnum.UnloadDown);
@@ -1269,6 +1248,7 @@ namespace AciModule.Applicaion.EventHandle
             {
                 finish0.SetStatus(TaskStatuEnum.TaskFinish);
                 _ndcTask.UpdateAsync(finish0, true).Wait();
+                _logger.LogCritical($"[ACI步骤-任务完成] 任务 {finish0.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 状态变更: UnloadDown -> TaskFinish (正常任务结束)");
                 return;
             }
 
@@ -1278,6 +1258,7 @@ namespace AciModule.Applicaion.EventHandle
             {
                 finish1.SetStatus(TaskStatuEnum.OrderAgvFinish);
                 _ndcTask.UpdateAsync(finish1, true).Wait();
+                _logger.LogCritical($"[ACI步骤-任务完成-OrderAgv] 任务 {finish1.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 状态变更: OrderAgv -> OrderAgvFinish");
             }
 
             var finish2 = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2 && x.TaskStatus == TaskStatuEnum.CanceledWashing);
@@ -1286,9 +1267,11 @@ namespace AciModule.Applicaion.EventHandle
             {
                 finish2.SetStatus(TaskStatuEnum.CanceledWashFinish);
                 _ndcTask.UpdateAsync(finish2, true).Wait();
+                _logger.LogCritical($"[ACI步骤-任务完成-洗车结束] 任务 {finish2.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 状态变更: CanceledWashing -> CanceledWashFinish");
             }
 
             _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.TaskFinish, 0, 0);
+            _logger.LogCritical($"[ACI步骤-回复任务完成] NdcTaskId={ev.Parameter2} 回复NDC TaskFinish确认 (OrderIndex={ev.Index})");
         }
 
         /// <summary>
@@ -1306,6 +1289,7 @@ namespace AciModule.Applicaion.EventHandle
             {
                 invalidDown0.SetStatus(TaskStatuEnum.InvalidDown, ev.Parameter1);
                 await _ndcTask.UpdateAsync(invalidDown0);
+                _logger.LogCritical($"[ACI步骤-无效卸货点] 任务 {invalidDown0.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 状态变更 -> InvalidDown, 参数={ev.Parameter1}");
                 return;
             }
 
@@ -1313,6 +1297,7 @@ namespace AciModule.Applicaion.EventHandle
             if (invalidDown1 != null)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.ConfirmCancellation, 0, 0);
+                _logger.LogCritical($"[ACI步骤-回复无效卸货点] 任务 {invalidDown1.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC ConfirmCancellation确认");
                 return;
             }
         }
@@ -1333,6 +1318,7 @@ namespace AciModule.Applicaion.EventHandle
             {
                 orderCancl0.SetStatus(TaskStatuEnum.CanceledWashing);
                 await _ndcTask.UpdateAsync(orderCancl0);
+                _logger.LogCritical($"[ACI步骤-订单取消] 任务 {orderCancl0.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 状态变更 -> CanceledWashing (洗车重定向)");
                 return;
             }
             var orderCancl1 = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2 && x.TaskStatus == TaskStatuEnum.CanceledWashing);
@@ -1340,6 +1326,7 @@ namespace AciModule.Applicaion.EventHandle
             if (orderCancl1 != null)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.ConfirmRedirection, 0, 0);
+                _logger.LogCritical($"[ACI步骤-回复订单取消] 任务 {orderCancl1.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC ConfirmRedirection确认");
                 return;
             }
         }
@@ -1356,11 +1343,14 @@ namespace AciModule.Applicaion.EventHandle
         {
             var cancelTasks = await _ndcTask.GetListAsync(i => i.TaskStatus >= TaskStatuEnum.CarWash && i.TaskStatus < TaskStatuEnum.TaskFinish);
 
+            _logger.LogCritical($"[ACI步骤-ResetStart系统重启] 收到系统重启事件(Index={ev.Index})，共查询到 {cancelTasks.Count} 个未完成任务需要重置为 Canceled");
+
             foreach (var cancelTask in cancelTasks)
             {
+                var oldStatus = cancelTask.TaskStatus;
                 cancelTask.SetStatus(TaskStatuEnum.Canceled);
                 await _ndcTask.UpdateAsync(cancelTask);
-                _logger.LogCritical($"重启系统修改{cancelTask.SchedulTaskNo}任务状态");
+                _logger.LogCritical($"[ACI步骤-ResetStart系统重启] 任务 {cancelTask.SchedulTaskNo}(NdcTaskId={cancelTask.NdcTaskId}, 原状态={oldStatus}) 状态被强制置为 Canceled");
             }
         }
 
@@ -1377,8 +1367,10 @@ namespace AciModule.Applicaion.EventHandle
             var fetch0 = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2 && x.TaskStatus != TaskStatuEnum.RedirectRequest);
             if (fetch0 != null)
             {
+                var oldStatus = fetch0.TaskStatus;
                 fetch0.SetStatus(TaskStatuEnum.RedirectRequest);
                 await _ndcTask.UpdateAsync(fetch0);
+                _logger.LogCritical($"[ACI步骤-取货重定向请求] 任务 {fetch0.SchedulTaskNo}(NdcTaskId={ev.Parameter2}, 原状态={oldStatus}) 状态变更 -> RedirectRequest");
                 return;
             }
 
@@ -1386,6 +1378,7 @@ namespace AciModule.Applicaion.EventHandle
             if (fetch1 != null)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.ConfirmCancellation, 0, 0);
+                _logger.LogCritical($"[ACI步骤-回复取货重定向] 任务 {fetch1.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC ConfirmCancellation确认");
                 return;
             }
         }
@@ -1409,8 +1402,10 @@ namespace AciModule.Applicaion.EventHandle
             var orderAgv0 = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2 && x.TaskStatus != TaskStatuEnum.OrderAgv);
             if (orderAgv0 != null)
             {
+                var oldStatus = orderAgv0.TaskStatus;
                 orderAgv0.SetStatus(TaskStatuEnum.OrderAgv);
-                _ndcTask.UpdateAsync(orderAgv0, true).Wait();
+                await _ndcTask.UpdateAsync(orderAgv0);
+                _logger.LogCritical($"[ACI步骤-AGV订单异常] 任务 {orderAgv0.SchedulTaskNo}(NdcTaskId={ev.Parameter2}, 原状态={oldStatus}) 状态变更 -> OrderAgv");
                 return;
             }
 
@@ -1418,6 +1413,7 @@ namespace AciModule.Applicaion.EventHandle
             if (orderAgv1 != null)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.ConfirmRedirection, 0, 0);
+                _logger.LogCritical($"[ACI步骤-回复AGV订单异常] 任务 {orderAgv1.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC ConfirmRedirection确认");
                 return;
             }
         }
@@ -1435,8 +1431,10 @@ namespace AciModule.Applicaion.EventHandle
             var invalidUp0 = await _ndcTask.FirstOrDefaultAsync(x => x.NdcTaskId == ev.Parameter2 && x.TaskStatus != TaskStatuEnum.InvalidUp);
             if (invalidUp0 != null)
             {
+                var oldStatus = invalidUp0.TaskStatus;
                 invalidUp0.SetStatus(TaskStatuEnum.InvalidUp, ev.Parameter1);
-                _ndcTask.UpdateAsync(invalidUp0, true).Wait();
+                await _ndcTask.UpdateAsync(invalidUp0);
+                _logger.LogCritical($"[ACI步骤-无效取货点(InvalidUp)] 任务 {invalidUp0.SchedulTaskNo}(NdcTaskId={ev.Parameter2}, 原状态={oldStatus}) 状态变更 -> InvalidUp, 无效站点={ev.Parameter1}");
                 return;
             }
 
@@ -1444,6 +1442,7 @@ namespace AciModule.Applicaion.EventHandle
             if (invalidUp1 != null)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.ConfirmCancellation, 0, 0);
+                _logger.LogCritical($"[ACI步骤-回复无效取货点] 任务 {invalidUp1.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC ConfirmCancellation确认");
                 return;
             }
         }
@@ -1488,9 +1487,10 @@ namespace AciModule.Applicaion.EventHandle
 
             if (cancel0 != null)
             {
+                var oldStatus = cancel0.TaskStatus;
                 cancel0.SetStatus(TaskStatuEnum.Canceled);
                 await _ndcTask.UpdateAsync(cancel0);
-
+                _logger.LogCritical($"[ACI步骤-取消请求] 收到NDC端取消事件(Parameter1={ev.Parameter1}, Parameter2={ev.Parameter2}, Index={ev.Index})，任务 {cancel0.SchedulTaskNo}(NdcTaskId={ev.Parameter2}, 原状态={oldStatus}) 状态变更 -> Canceled");
                 return;
             }
 
@@ -1499,6 +1499,7 @@ namespace AciModule.Applicaion.EventHandle
             if (cancel1 != null)
             {
                 _aciAppManager.SendHostAcknowledge(null, ev.Index, (int)ReplyTaskState.ConfirmCancellation, 0, 0);
+                _logger.LogCritical($"[ACI步骤-回复取消请求] 任务 {cancel1.SchedulTaskNo}(NdcTaskId={ev.Parameter2}) 回复NDC ConfirmCancellation确认");
                 return;
             }
         }

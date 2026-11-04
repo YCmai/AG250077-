@@ -34,7 +34,7 @@ namespace Spark.Service
         // 默认构造函数
         public DbManager()
         {
-            _connectionString = "Server=.;Database=NDC8;User Id=sa;Password=sg123456;";
+            _connectionString = "Server=.;Database=NDC8;User Id=sa;Password=Sg123456;";
         }
 
         public async Task<IEnumerable<EventLog>> GetAllAsync()

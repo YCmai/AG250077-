@@ -30,7 +30,7 @@ namespace AciModule.Domain.Entitys
         /// 滚筒段口号（如 "M108", "M109"）
         /// </summary>
         [MaxLength(20)]
-        public string RollerSegmentNo { get; set; }
+        public string? RollerSegmentNo { get; set; }
 
         /// <summary>
         /// 命令码
@@ -42,13 +42,13 @@ namespace AciModule.Domain.Entitys
         /// 参数1（通常是段口号）
         /// </summary>
         [MaxLength(50)]
-        public string Param1 { get; set; }
+        public string? Param1 { get; set; }
 
         /// <summary>
         /// 参数2（锁定状态或目的段号）
         /// </summary>
         [MaxLength(50)]
-        public string Param2 { get; set; }
+        public string? Param2 { get; set; }
 
         /// <summary>
         /// 状态
@@ -97,7 +97,7 @@ namespace AciModule.Domain.Entitys
         /// 备注
         /// </summary>
         [MaxLength(500)]
-        public string Remarks { get; set; }
+        public string? Remarks { get; set; }
 
         public override object[] GetKeys()
         {

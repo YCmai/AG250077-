@@ -31,19 +31,19 @@ namespace AciModule.Domain.Entitys
         /// 请求ID（唯一标识）
         /// </summary>
         [MaxLength(50)]
-        public string RequestId { get; set; }
+        public string? RequestId { get; set; }
 
         /// <summary>
         /// 段口号（如 "M108", "M109"）
         /// </summary>
         [MaxLength(50)]
-        public string SegmentNo { get; set; }
+        public string? SegmentNo { get; set; }
 
         /// <summary>
         /// 栈板号
         /// </summary>
         [MaxLength(50)]
-        public string PalletNo { get; set; }
+        public string? PalletNo { get; set; }
 
         /// <summary>
         /// 重量（kg）
@@ -54,25 +54,25 @@ namespace AciModule.Domain.Entitys
         /// 储位编号（WMS 分配的储位）
         /// </summary>
         [MaxLength(50)]
-        public string LocationNo { get; set; }
+        public string? LocationNo { get; set; }
 
         /// <summary>
         /// 出库任务号（WMS 分配的出库任务号）
         /// </summary>
         [MaxLength(50)]
-        public string OutboundTaskNo { get; set; }
+        public string? OutboundTaskNo { get; set; }
 
         /// <summary>
         /// 基础栈板号（用于母栈板任务）
         /// </summary>
         [MaxLength(50)]
-        public string BasePalletNo { get; set; }
+        public string? BasePalletNo { get; set; }
 
         /// <summary>
         /// 任务号（RCS 内部任务号）
         /// </summary>
         [MaxLength(50)]
-        public string TaskNo { get; set; }
+        public string? TaskNo { get; set; }
 
         /// <summary>
         /// 储位ID（内部使用）
@@ -90,7 +90,7 @@ namespace AciModule.Domain.Entitys
         /// 错误描述
         /// </summary>
         [MaxLength(500)]
-        public string ErrorDescription { get; set; }
+        public string? ErrorDescription { get; set; }
 
         /// <summary>
         /// 状态
@@ -112,13 +112,13 @@ namespace AciModule.Domain.Entitys
         /// 备注
         /// </summary>
         [MaxLength(500)]
-        public string Remarks { get; set; }
+        public string? Remarks { get; set; }
 
         /// <summary>
         /// 货物条码（14字节）
         /// </summary>
         [MaxLength(50)]
-        public string CargoBarcode { get; set; }
+        public string? CargoBarcode { get; set; }
 
         public override object[] GetKeys()
         {

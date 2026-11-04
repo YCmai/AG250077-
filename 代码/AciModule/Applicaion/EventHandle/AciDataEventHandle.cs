@@ -518,6 +518,94 @@ namespace AciModule.Applicaion.EventHandle
         // ... 现有的处理方法 ...
 
         /// <summary>
+        /// Handle reset-start event.
+        /// </summary>
+        /// <param name="ev">ACI event.</param>
+        /// <remarks>
+        /// Rebuild only unassigned tasks after reset; assigned tasks keep running.
+        /// </remarks>
+        private async Task HandleResetStartEvent(AciEvent ev)
+        {
+            var resetCandidates = await _ndcTask.GetListAsync(i =>
+                i.TaskStatus < TaskStatuEnum.TaskFinish &&
+                i.NdcTaskId != (int)TaskState.Recycled);
+
+            var userTaskBySchedulTaskNo = new System.Collections.Generic.Dictionary<string, RCS_UserTasks>();
+            foreach (var ndcTask in resetCandidates)
+            {
+                if (string.IsNullOrEmpty(ndcTask.SchedulTaskNo)) continue;
+
+                var userTask = await GetUserTaskBySchedulTaskNoAsync(ndcTask.SchedulTaskNo);
+                if (userTask != null)
+                {
+                    userTaskBySchedulTaskNo[ndcTask.SchedulTaskNo] = userTask;
+                }
+            }
+
+            var assignedTaskGroups = resetCandidates
+                .Where(t => t.AgvId != 0 &&
+                            !string.IsNullOrEmpty(t.SchedulTaskNo) &&
+                            userTaskBySchedulTaskNo.ContainsKey(t.SchedulTaskNo) &&
+                            !string.IsNullOrEmpty(userTaskBySchedulTaskNo[t.SchedulTaskNo].taskGroupNo))
+                .Select(t => userTaskBySchedulTaskNo[t.SchedulTaskNo].taskGroupNo)
+                .Distinct()
+                .ToList();
+
+            foreach (var ndcTask in resetCandidates)
+            {
+                var userTask = !string.IsNullOrEmpty(ndcTask.SchedulTaskNo) &&
+                               userTaskBySchedulTaskNo.ContainsKey(ndcTask.SchedulTaskNo)
+                    ? userTaskBySchedulTaskNo[ndcTask.SchedulTaskNo]
+                    : null;
+
+                if (userTask != null &&
+                    !string.IsNullOrEmpty(userTask.taskGroupNo) &&
+                    assignedTaskGroups.Contains(userTask.taskGroupNo))
+                {
+                    _logger.LogCritical(
+                        $"Reset keeps grouped task running. SchedulTaskNo={ndcTask.SchedulTaskNo}, TaskGroupNo={userTask.taskGroupNo}");
+                    continue;
+                }
+
+                if (ndcTask.AgvId != 0)
+                {
+                    _logger.LogCritical(
+                        $"Reset keeps assigned task running. SchedulTaskNo={ndcTask.SchedulTaskNo}, AgvId={ndcTask.AgvId}");
+                    continue;
+                }
+
+                if (userTask != null)
+                {
+                    userTask.taskStatus = TaskStatuEnum.None;
+                    userTask.robotCode = "0";
+                    userTask.IsCancelled = false;
+                    await _rcs_RCS_UserTasks.UpdateAsync(userTask);
+                }
+                else
+                {
+                    _logger.LogWarning(
+                        $"Reset could not find WMS task for NDC task. SchedulTaskNo={ndcTask.SchedulTaskNo}");
+                }
+
+                await _ndcTask.DeleteAsync(ndcTask);
+                _logger.LogCritical(
+                    $"Reset removed unassigned NDC task and reset WMS task to pending. SchedulTaskNo={ndcTask.SchedulTaskNo}");
+            }
+        }
+
+        private async Task<RCS_UserTasks> GetUserTaskBySchedulTaskNoAsync(string schedulTaskNo)
+        {
+            if (string.IsNullOrEmpty(schedulTaskNo)) return null;
+            var parts = schedulTaskNo.Split('_');
+            if (parts.Length > 1 && int.TryParse(parts.Last(), out int taskId))
+            {
+                return await _rcs_RCS_UserTasks.FirstOrDefaultAsync(x => x.ID == taskId);
+            }
+
+            return await _rcs_RCS_UserTasks.FirstOrDefaultAsync(x => x.requestCode == schedulTaskNo);
+        }
+
+        /// <summary>
         /// 发送进入或离开区域的请求
         /// </summary>
         /// <param name="regionId">区域ID</param>

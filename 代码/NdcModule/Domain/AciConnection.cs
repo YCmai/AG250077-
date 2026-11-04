@@ -175,19 +175,25 @@ namespace AciModule.Domain
         /// </summary>
         private ConcurrentQueue<AciCommandData> CommandQueue { get { return _CommandQueue; } }
 
-        public void SetServerLocalIP(int port)
+        public void SetServerLocalIP(string ip, int port)
         {
             _UseLocalIP = true;
-            string hostName = Dns.GetHostName();
-            IPAddress[] ips = Dns.GetHostAddresses(hostName);
-
-            foreach (IPAddress ip in ips)
+            if (string.IsNullOrWhiteSpace(ip))
             {
-                if (ip.AddressFamily == AddressFamily.InterNetwork)
-                {
-                    TCPClient.SetServerEndPoint(ip, port);
-                }
+                throw new ArgumentException("ACI本地IP不能为空。", nameof(ip));
             }
+
+            if (!IPAddress.TryParse(ip, out var localIp))
+            {
+                throw new ArgumentException($"ACI本地IP格式不正确: {ip}", nameof(ip));
+            }
+
+            if (localIp.AddressFamily != AddressFamily.InterNetwork)
+            {
+                throw new ArgumentException($"ACI本地IP必须为IPv4地址: {ip}", nameof(ip));
+            }
+
+            TCPClient.SetServerEndPoint(localIp, port);
         }
 
         public void SetServerEndPoint(IPAddress ip, int port)
